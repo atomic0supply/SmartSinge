@@ -1,0 +1,36 @@
+@import url('https://fonts.googleapis.com/css2?family=Montserrat:wght@300;400;500;600;700&family=Playfair+Display:ital,wght@0,400;0,500;0,600;1,400;1,500&display=swap');
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Montserrat", ui-sans-serif, system-ui, sans-serif;
+  --font-serif: "Playfair Display", ui-serif, Georgia, serif;
+  --color-primary: var(--primary-color);
+  --color-accent: var(--accent-color);
+  --color-bg-base: var(--bg-color);
+  --color-bg-surface: var(--bg-surface);
+  --color-text-main: var(--text-primary);
+  --radius-totem: var(--border-radius);
+}
+
+:root {
+  --primary-color: #5A5A40;    /* Olive/Sage */
+  --accent-color: #C2A888;     /* Oak Gold */
+  --bg-color: #F8F5F2;         /* Totem Frame/Surface */
+  --bg-surface: #FDFCFB;       /* Panels/Cards */
+  --text-primary: #2D2926;     /* Deep Charcoal */
+  --border-radius: 24px;       /* Redondeo de tarjetas */
+}
+
+html, body, #root {
+  height: 100%;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden; /* No scrolling for kiosk mode */
+  background-color: #000; /* Outer black background if aspect ratio doesn't match */
+  color: var(--text-primary);
+  /* Disable text selection and drag for kiosk */
+  user-select: none;
+  -webkit-user-drag: none;
+  touch-action: pan-y;
+}

@@ -1,0 +1,49 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        request.auth.token.admin == true ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    // Public CMS content for the totem (read-only for everyone, admin-only writes)
+    match /content/{docId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    match /marketing/{docId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    match /environment/{docId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    match /animation/{docId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    // Admin registry - readable only by admins, writable only via console / functions
+    match /admins/{uid} {
+      allow read: if isSignedIn() && request.auth.uid == uid;
+      allow write: if false;
+    }
+
+    // Default deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

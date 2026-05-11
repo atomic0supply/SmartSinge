@@ -1,0 +1,38 @@
+rules_version = '2';
+
+service firebase.storage {
+  match /b/{bucket}/o {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        request.auth.token.admin == true ||
+        firestore.exists(/databases/(default)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isImageOrVideo() {
+      return request.resource.contentType.matches('image/.*')
+        || request.resource.contentType.matches('video/.*');
+    }
+
+    function underSizeLimit() {
+      // 50 MB cap for videos / large promo media
+      return request.resource.size < 50 * 1024 * 1024;
+    }
+
+    // Media folder used by FirebaseUploader for CMS assets
+    match /media/{allPaths=**} {
+      allow read: if true;
+      allow write: if isAdmin() && isImageOrVideo() && underSizeLimit();
+    }
+
+    // Default deny
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}
