@@ -1,4 +1,5 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import { subscribeCms, writeSlice, extractSlice, type SliceKey } from '../services/cms';
 
 export interface DesignTokens {
   primaryColor: string;
@@ -105,6 +106,9 @@ export interface AppState {
   simulatedWeather: 'auto' | 'sunny' | 'rainy' | 'cloudy';
 }
 
+/** Estado de sincronización con Firestore, para mostrar un indicador "Guardando…/Guardado". */
+export type SyncStatus = 'idle' | 'saving' | 'saved' | 'error';
+
 interface AppContextType {
   state: AppState;
   updateTokens: (tokens: Partial<DesignTokens>) => void;
@@ -117,6 +121,10 @@ interface AppContextType {
   updateEnvironment: (env: Partial<EnvironmentConfig>) => void;
   updateSustainability: (sus: Partial<SustainabilityConfig>) => void;
   updateSimulatedWeather: (weather: 'auto' | 'sunny' | 'rainy' | 'cloudy') => void;
+  /** Estado del autosave hacia Firestore. */
+  syncStatus: SyncStatus;
+  /** true una vez recibido el primer snapshot de Firestore. */
+  isRemoteLoaded: boolean;
 }
 
 const getTodayDate = () => new Date().toISOString().split('T')[0];
@@ -187,54 +195,145 @@ const defaultState: AppState = {
 
 const AppContext = createContext<AppContextType | undefined>(undefined);
 
+/** Espera tras la última edición antes de persistir un slice en Firestore. */
+const SAVE_DEBOUNCE_MS = 700;
+
+/** Aplica sobre el estado los campos recibidos de un documento remoto. */
+function applyRemoteData(prev: AppState, data: Partial<AppState>): AppState {
+  const next: AppState = { ...prev };
+  for (const key of Object.keys(data) as (keyof AppState)[]) {
+    const value = data[key];
+    if (value !== undefined) {
+      (next as Record<keyof AppState, unknown>)[key] = value;
+    }
+  }
+  return next;
+}
+
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [state, setState] = useState<AppState>(defaultState);
+  const [syncStatus, setSyncStatus] = useState<SyncStatus>('idle');
+  const [isRemoteLoaded, setIsRemoteLoaded] = useState(false);
 
-  const updateTokens = (tokens: Partial<DesignTokens>) => {
+  // Estado actual accesible desde los flushes diferidos sin recrear callbacks.
+  const stateRef = useRef(state);
+  stateRef.current = state;
+
+  // Un temporizador de debounce por slice.
+  const timers = useRef<Partial<Record<SliceKey, ReturnType<typeof setTimeout>>>>({});
+
+  // --- Lectura en tiempo real desde Firestore -----------------------------
+  useEffect(() => {
+    const unsubscribe = subscribeCms(({ slice: _slice, data, hasPendingWrites }) => {
+      setIsRemoteLoaded(true);
+      // Ignora los ecos de nuestras propias escrituras optimistas aún sin
+      // confirmar: el estado local ya contiene ese valor.
+      if (hasPendingWrites) return;
+      setState((prev) => applyRemoteData(prev, data));
+    });
+    return unsubscribe;
+  }, []);
+
+  // Limpia temporizadores pendientes al desmontar.
+  useEffect(() => {
+    const pending = timers.current;
+    return () => {
+      (Object.keys(pending) as SliceKey[]).forEach((slice) => {
+        const t = pending[slice];
+        if (t) clearTimeout(t);
+      });
+    };
+  }, []);
+
+  // --- Autosave con debounce ----------------------------------------------
+  const scheduleSave = useCallback((slice: SliceKey) => {
+    setSyncStatus('saving');
+    const existing = timers.current[slice];
+    if (existing) clearTimeout(existing);
+    timers.current[slice] = setTimeout(async () => {
+      delete timers.current[slice];
+      try {
+        await writeSlice(slice, extractSlice(slice, stateRef.current));
+        setSyncStatus('saved');
+      } catch (err) {
+        console.error(`[cms] fallo al guardar "${slice}":`, err);
+        setSyncStatus('error');
+      }
+    }, SAVE_DEBOUNCE_MS);
+  }, []);
+
+  const updateTokens = useCallback((tokens: Partial<DesignTokens>) => {
     setState((prev) => ({ ...prev, tokens: { ...prev.tokens, ...tokens } }));
-  };
+    scheduleSave('content');
+  }, [scheduleSave]);
 
-  const updateAgenda = (agenda: ActivityEvent[]) => {
+  const updateAgenda = useCallback((agenda: ActivityEvent[]) => {
     setState((prev) => ({ ...prev, agenda }));
-  };
+    scheduleSave('animation');
+  }, [scheduleSave]);
 
-  const setActiveBanner = (activeBanner: BannerTranslations | null) => {
+  const setActiveBanner = useCallback((activeBanner: BannerTranslations | null) => {
     setState((prev) => ({ ...prev, activeBanner }));
-  };
+    scheduleSave('marketing');
+  }, [scheduleSave]);
 
-  const updatePromos = (promos: Promo[]) => {
+  const updatePromos = useCallback((promos: Promo[]) => {
     setState((prev) => ({ ...prev, promos }));
-  };
+    scheduleSave('marketing');
+  }, [scheduleSave]);
 
-  const updateLocation = (location: Partial<HotelLocation>) => {
+  const updateLocation = useCallback((location: Partial<HotelLocation>) => {
     setState((prev) => ({ ...prev, hotelLocation: { ...prev.hotelLocation, ...location } }));
-  };
+    scheduleSave('content');
+  }, [scheduleSave]);
 
-  const updateHotelInfo = (info: Partial<HotelInfo>) => {
+  const updateHotelInfo = useCallback((info: Partial<HotelInfo>) => {
     setState((prev) => ({ ...prev, hotelInfo: { ...prev.hotelInfo, ...info } }));
-  };
+    scheduleSave('content');
+  }, [scheduleSave]);
 
-  const updateFacilities = (facilities: Facility[]) => {
+  const updateFacilities = useCallback((facilities: Facility[]) => {
     setState((prev) => ({ ...prev, facilities }));
-  };
+    scheduleSave('content');
+  }, [scheduleSave]);
 
-  const updateEnvironment = (env: Partial<EnvironmentConfig>) => {
+  const updateEnvironment = useCallback((env: Partial<EnvironmentConfig>) => {
     setState((prev) => ({ ...prev, environment: { ...prev.environment, ...env } }));
-  };
+    scheduleSave('environment');
+  }, [scheduleSave]);
 
-  const updateSustainability = (sus: Partial<SustainabilityConfig>) => {
+  const updateSustainability = useCallback((sus: Partial<SustainabilityConfig>) => {
     setState((prev) => ({ ...prev, sustainability: { ...prev.sustainability, ...sus } }));
-  };
+    scheduleSave('environment');
+  }, [scheduleSave]);
 
-  const updateSimulatedWeather = (weather: 'auto' | 'sunny' | 'rainy' | 'cloudy') => {
+  // Control de previsualización: solo estado local, no se persiste.
+  const updateSimulatedWeather = useCallback((weather: 'auto' | 'sunny' | 'rainy' | 'cloudy') => {
     setState((prev) => ({ ...prev, simulatedWeather: weather }));
-  };
+  }, []);
 
-  return (
-    <AppContext.Provider value={{ state, updateTokens, updateAgenda, setActiveBanner, updatePromos, updateLocation, updateHotelInfo, updateFacilities, updateEnvironment, updateSustainability, updateSimulatedWeather }}>
-      {children}
-    </AppContext.Provider>
-  );
+  const value = useMemo<AppContextType>(() => ({
+    state,
+    updateTokens,
+    updateAgenda,
+    setActiveBanner,
+    updatePromos,
+    updateLocation,
+    updateHotelInfo,
+    updateFacilities,
+    updateEnvironment,
+    updateSustainability,
+    updateSimulatedWeather,
+    syncStatus,
+    isRemoteLoaded,
+  }), [
+    state, syncStatus, isRemoteLoaded,
+    updateTokens, updateAgenda, setActiveBanner, updatePromos, updateLocation,
+    updateHotelInfo, updateFacilities, updateEnvironment, updateSustainability,
+    updateSimulatedWeather,
+  ]);
+
+  return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
 };
 
 export const useAppContext = () => {

@@ -1,12 +1,66 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Routes, Route, Link, useLocation } from 'react-router-dom';
-import { Settings, CalendarDays, MonitorPlay, Map } from 'lucide-react';
+import { Settings, CalendarDays, MonitorPlay, Map, LogOut, UserPlus, Loader2 } from 'lucide-react';
 import MarketingPanel from './MarketingPanel';
 import AnimationPanel from './AnimationPanel';
 import EnvironmentPanel from './EnvironmentPanel';
+import { useAuth } from '../../context/AuthContext';
+import { grantAdminRole } from '../../services/admin';
+
+function AddAdminForm() {
+  const [email, setEmail] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!email.trim()) return;
+    setBusy(true);
+    setMsg(null);
+    try {
+      await grantAdminRole(email.trim());
+      setMsg({ type: 'ok', text: `${email.trim()} ya es administrador.` });
+      setEmail('');
+    } catch (err) {
+      const text = (err as { message?: string }).message ?? 'No se pudo promocionar al usuario.';
+      setMsg({ type: 'err', text });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <form onSubmit={handleSubmit} className="space-y-2">
+      <label className="flex items-center gap-1.5 text-xs font-medium text-gray-500">
+        <UserPlus className="h-3.5 w-3.5" /> Añadir administrador
+      </label>
+      <div className="flex gap-2">
+        <input
+          type="email"
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
+          placeholder="email@hotel.com"
+          className="min-w-0 flex-1 rounded-md border border-gray-300 px-2 py-1.5 text-sm outline-none focus:border-gray-900"
+        />
+        <button
+          type="submit"
+          disabled={busy}
+          className="flex items-center justify-center rounded-md bg-gray-900 px-2.5 py-1.5 text-white disabled:opacity-60"
+          title="Promocionar a admin"
+        >
+          {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <UserPlus className="h-4 w-4" />}
+        </button>
+      </div>
+      {msg && (
+        <p className={`text-xs ${msg.type === 'ok' ? 'text-green-600' : 'text-red-600'}`}>{msg.text}</p>
+      )}
+    </form>
+  );
+}
 
 export default function AdminDashboard() {
   const location = useLocation();
+  const { user, signOutUser } = useAuth();
 
   return (
     <div className="flex h-screen w-full bg-gray-50 text-gray-900 font-sans">
@@ -44,11 +98,27 @@ export default function AdminDashboard() {
             <span>Entorno y Sostenibilidad</span>
           </Link>
         </nav>
-        <div className="p-4 border-t border-gray-200">
-           <Link to="/" target="_blank" className="flex items-center justify-center space-x-2 w-full py-2 bg-gray-900 text-white rounded-lg">
-             <MonitorPlay className="w-4 h-4" />
-             <span>Ver Tótem</span>
-           </Link>
+
+        <div className="p-4 border-t border-gray-200 space-y-4">
+          <Link to="/preview" target="_blank" className="flex items-center justify-center space-x-2 w-full py-2 bg-gray-900 text-white rounded-lg">
+            <MonitorPlay className="w-4 h-4" />
+            <span>Ver Tótem</span>
+          </Link>
+
+          <AddAdminForm />
+
+          <div className="border-t border-gray-200 pt-3">
+            <p className="mb-2 truncate text-xs text-gray-500" title={user?.email ?? ''}>
+              Sesión: <span className="font-medium text-gray-700">{user?.email}</span>
+            </p>
+            <button
+              onClick={signOutUser}
+              className="flex w-full items-center justify-center gap-2 rounded-lg border border-gray-300 py-2 text-sm font-medium text-gray-700 hover:bg-gray-100"
+            >
+              <LogOut className="h-4 w-4" />
+              Cerrar sesión
+            </button>
+          </div>
         </div>
       </div>
 
