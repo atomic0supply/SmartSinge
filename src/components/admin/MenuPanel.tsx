@@ -12,6 +12,7 @@ import {
   UtensilsCrossed,
 } from 'lucide-react';
 import { translateTexts } from '../../services/translate';
+import { useActiveOrg } from '../../hooks/useActiveOrg';
 import {
   createMenu,
   deleteMenu,
@@ -395,7 +396,8 @@ export default function MenuPanel() {
   const draftRef = useRef({ categories, daily });
   draftRef.current = { categories, daily };
 
-  useEffect(() => subscribeMenus(setMenus), []);
+  const activeOrg = useActiveOrg();
+  useEffect(() => subscribeMenus(setMenus, activeOrg), [activeOrg]);
 
   const selected = menus?.find((m) => m.id === selectedId) ?? null;
 
@@ -454,7 +456,7 @@ export default function MenuPanel() {
     if (!newName.trim() || creating) return;
     setCreating(true);
     try {
-      const id = await createMenu(newName.trim());
+      const id = await createMenu(newName.trim(), activeOrg);
       setNewName('');
       setSelectedId(id);
     } finally {

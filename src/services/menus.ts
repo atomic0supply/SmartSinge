@@ -7,7 +7,9 @@ import {
   deleteDoc,
   doc,
   onSnapshot,
+  query,
   setDoc,
+  where,
 } from 'firebase/firestore';
 import { db } from '../firebase';
 import type { Menu, MenuSchedule } from '../types/models';
@@ -27,10 +29,18 @@ export function subscribeMenu(
   );
 }
 
-/** Lista completa (solo admins pueden listar, ver firestore.rules). */
-export function subscribeMenus(onChange: (menus: Menu[]) => void): () => void {
+/**
+ * Cartas de un org (o todas si `orgId` es undefined — solo superadmins).
+ */
+export function subscribeMenus(
+  onChange: (menus: Menu[]) => void,
+  orgId?: string,
+): () => void {
+  const source = orgId
+    ? query(collection(db, 'menus'), where('orgId', '==', orgId))
+    : collection(db, 'menus');
   return onSnapshot(
-    collection(db, 'menus'),
+    source,
     (snap) => {
       const menus = snap.docs
         .map((d) => ({ id: d.id, ...d.data() }) as Menu)
@@ -47,10 +57,10 @@ function randomId(): string {
   return Math.random().toString(36).slice(2, 10);
 }
 
-export async function createMenu(name: string): Promise<string> {
+export async function createMenu(name: string, orgId: string): Promise<string> {
   const id = randomId();
   const menu: Omit<Menu, 'id'> = {
-    orgId: 'default',
+    orgId,
     name,
     currency: 'EUR',
     categories: [],

@@ -13,8 +13,10 @@ import {
   doc,
   getDoc,
   onSnapshot,
+  query,
   setDoc,
   updateDoc,
+  where,
 } from 'firebase/firestore';
 import { db } from '../firebase';
 import type { PairingCode, Screen } from '../types/models';
@@ -121,10 +123,19 @@ export function isScreenOnline(screen: Screen, now: number = Date.now()): boolea
 // CRUD de pantallas (lado CMS, requiere admin)
 // ---------------------------------------------------------------------------
 
-/** Suscribe a la colección completa de pantallas (solo admins pueden listar). */
-export function subscribeScreens(onChange: (screens: Screen[]) => void): () => void {
+/**
+ * Suscribe a las pantallas de un org (o a todas si `orgId` es undefined —
+ * solo superadmins pueden listar sin filtro, ver firestore.rules).
+ */
+export function subscribeScreens(
+  onChange: (screens: Screen[]) => void,
+  orgId?: string,
+): () => void {
+  const source = orgId
+    ? query(collection(db, 'screens'), where('orgId', '==', orgId))
+    : collection(db, 'screens');
   return onSnapshot(
-    collection(db, 'screens'),
+    source,
     (snap) => {
       const screens = snap.docs
         .map((d) => ({ id: d.id, ...d.data() }) as Screen)
@@ -141,15 +152,19 @@ function randomId(): string {
   return Math.random().toString(36).slice(2, 10);
 }
 
-export async function createScreen(input: Pick<Screen, 'name' | 'mode' | 'orientation'>): Promise<string> {
+export async function createScreen(
+  input: Pick<Screen, 'name' | 'mode' | 'orientation'>,
+  orgId: string,
+): Promise<string> {
   const id = randomId();
   const screen: Omit<Screen, 'id'> = {
-    orgId: 'default',
+    orgId,
     name: input.name,
     mode: input.mode,
     orientation: input.orientation,
     themeId: 'custom',
-    profileId: 'default',
+    // Convención: el perfil de contenido de un org comparte su id.
+    profileId: orgId,
     createdAt: new Date().toISOString(),
   };
   await setDoc(doc(db, 'screens', id), screen);

@@ -50,6 +50,83 @@ export const grantAdminRole = onCall(async (request) => {
 });
 
 // ---------------------------------------------------------------------------
+// Cuentas por hotel con roles (consola /console, solo superadmins)
+// ---------------------------------------------------------------------------
+
+const VALID_ORG_ROLES = ['marketing', 'animation', 'cocina', 'entorno', 'pantallas'];
+
+/**
+ * Alta/edición del acceso de un empleado a un org (hotel):
+ * crea el usuario en Auth si no existe, fija los custom claims
+ * `{ orgId, roles }`, escribe el espejo en `users/{uid}` y devuelve un enlace
+ * de restablecimiento de contraseña para el onboarding.
+ * Con `roles: []` se revoca el acceso (claims limpios y doc borrado).
+ * Solo invocable por superadmins (claim `admin`).
+ */
+export const setUserAccess = onCall(async (request) => {
+  if (request.auth?.token?.admin !== true) {
+    throw new HttpsError('permission-denied', 'Solo los superadmins pueden gestionar cuentas.');
+  }
+
+  const email = String(request.data?.email ?? '').trim().toLowerCase();
+  const orgId = String(request.data?.orgId ?? '').trim();
+  const displayName = String(request.data?.displayName ?? '').trim();
+  const roles = request.data?.roles as unknown;
+
+  if (!email || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
+    throw new HttpsError('invalid-argument', 'email no válido');
+  }
+  if (!orgId || !/^[a-z0-9-]{2,40}$/.test(orgId)) {
+    throw new HttpsError('invalid-argument', 'orgId debe ser un slug (a-z, 0-9, guiones)');
+  }
+  if (!Array.isArray(roles) || !roles.every((r) => VALID_ORG_ROLES.includes(r as string))) {
+    throw new HttpsError('invalid-argument', `roles debe ser un array de: ${VALID_ORG_ROLES.join(', ')}`);
+  }
+
+  const auth = getAuth();
+  let user;
+  let created = false;
+  try {
+    user = await auth.getUserByEmail(email);
+  } catch {
+    user = await auth.createUser({
+      email,
+      displayName: displayName || undefined,
+      // Contraseña aleatoria desechable: el empleado fija la suya con el
+      // enlace de restablecimiento que devuelve esta function.
+      password: Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2).toUpperCase() + '!9',
+    });
+    created = true;
+  }
+
+  // Nunca degradar a un superadmin desde aquí.
+  if (user.customClaims?.admin === true) {
+    throw new HttpsError('failed-precondition', 'Ese usuario es superadmin; gestiona su rol desde grantAdminRole.');
+  }
+
+  const db = getFirestore();
+  if (roles.length === 0) {
+    await auth.setCustomUserClaims(user.uid, null);
+    await db.collection('users').doc(user.uid).delete();
+    return { uid: user.uid, revoked: true };
+  }
+
+  await auth.setCustomUserClaims(user.uid, { orgId, roles });
+  await db.collection('users').doc(user.uid).set({
+    uid: user.uid,
+    email,
+    displayName: displayName || user.displayName || '',
+    orgId,
+    roles,
+    createdAt: new Date().toISOString(),
+    updatedBy: request.auth.uid,
+  }, { merge: true });
+
+  const resetLink = await auth.generatePasswordResetLink(email);
+  return { uid: user.uid, created, resetLink };
+});
+
+// ---------------------------------------------------------------------------
 // Clima AEMET (proxy con caché)
 // ---------------------------------------------------------------------------
 

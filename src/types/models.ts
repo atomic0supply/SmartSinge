@@ -161,6 +161,46 @@ export interface ThemePreset {
 }
 
 // ---------------------------------------------------------------------------
+// Organizaciones (hoteles/negocios) y cuentas con roles
+// ---------------------------------------------------------------------------
+
+/**
+ * Un hotel/negocio cliente. Convención: su perfil de contenido usa el MISMO
+ * id (`profiles/{orgId}`), lo que simplifica las reglas de seguridad.
+ * El org `default` es la instalación original single-tenant.
+ */
+export interface Org {
+  id: string;
+  name: string;
+  createdAt: string;
+}
+
+/** Roles de un empleado del hotel; mapean 1:1 a secciones del CMS. */
+export const ORG_ROLES = ['marketing', 'animation', 'cocina', 'entorno', 'pantallas'] as const;
+export type OrgRole = (typeof ORG_ROLES)[number];
+
+export const ORG_ROLE_LABELS: Record<OrgRole, string> = {
+  marketing: 'Marketing (diseño, promos, playlists)',
+  animation: 'Animación (agenda, avisos)',
+  cocina: 'Cocina (cartas)',
+  entorno: 'Entorno (mapa, sostenibilidad)',
+  pantallas: 'Pantallas (totems)',
+};
+
+/**
+ * Acceso de un usuario a un org (documento `users/{uid}`, espejo de los
+ * custom claims `{ orgId, roles }` que escribe la function setUserAccess).
+ */
+export interface UserAccess {
+  uid: string;
+  email: string;
+  displayName?: string;
+  orgId: string;
+  roles: OrgRole[];
+  createdAt: string;
+}
+
+// ---------------------------------------------------------------------------
 // Pantallas y emparejamiento (colecciones screens / pairingCodes)
 // ---------------------------------------------------------------------------
 

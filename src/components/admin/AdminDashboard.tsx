@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
-import { Routes, Route, Link, useLocation } from 'react-router-dom';
-import { Settings, CalendarDays, ListVideo, MonitorPlay, MonitorSmartphone, Map, LogOut, UserPlus, Loader2, UtensilsCrossed } from 'lucide-react';
+import { Routes, Route, Link, Navigate, useLocation } from 'react-router-dom';
+import { Settings, Building2, CalendarDays, ListVideo, MonitorPlay, MonitorSmartphone, Map, LogOut, UserPlus, Loader2, UtensilsCrossed } from 'lucide-react';
 import MarketingPanel from './MarketingPanel';
 import AnimationPanel from './AnimationPanel';
 import EnvironmentPanel from './EnvironmentPanel';
@@ -8,7 +8,10 @@ import ScreensPanel from './ScreensPanel';
 import PlaylistPanel from './PlaylistPanel';
 import MenuPanel from './MenuPanel';
 import { useAuth } from '../../context/AuthContext';
+import { useActiveOrg } from '../../hooks/useActiveOrg';
+import { DEFAULT_ORG_ID } from '../../services/orgs';
 import { grantAdminRole } from '../../services/admin';
+import type { OrgRole } from '../../types/models';
 
 function AddAdminForm() {
   const [email, setEmail] = useState('');
@@ -61,9 +64,35 @@ function AddAdminForm() {
   );
 }
 
+interface Section {
+  path: string;
+  label: string;
+  icon: React.ElementType;
+  /** Rol que da acceso (los superadmins ven todo). */
+  role: OrgRole;
+  element: React.ReactNode;
+}
+
+const SECTIONS: Section[] = [
+  { path: '', label: 'Configuración', icon: Settings, role: 'marketing', element: <MarketingPanel /> },
+  { path: 'animation', label: 'Animación', icon: CalendarDays, role: 'animation', element: <AnimationPanel /> },
+  { path: 'environment', label: 'Entorno y Sostenibilidad', icon: Map, role: 'entorno', element: <EnvironmentPanel /> },
+  { path: 'screens', label: 'Pantallas', icon: MonitorSmartphone, role: 'pantallas', element: <ScreensPanel /> },
+  { path: 'playlists', label: 'Playlists', icon: ListVideo, role: 'marketing', element: <PlaylistPanel /> },
+  { path: 'menus', label: 'Cartas', icon: UtensilsCrossed, role: 'cocina', element: <MenuPanel /> },
+];
+
 export default function AdminDashboard() {
   const location = useLocation();
-  const { user, signOutUser } = useAuth();
+  const { user, signOutUser, isAdmin, roles } = useAuth();
+  const activeOrg = useActiveOrg();
+
+  const can = (role: OrgRole) => isAdmin || roles.includes(role);
+  const allowed = SECTIONS.filter((s) => can(s.role));
+  const firstAllowedPath = allowed.length > 0 ? `/admin/${allowed[0].path}`.replace(/\/$/, '') : '/';
+
+  // Conserva ?org=... al navegar (así el superadmin no pierde el hotel activo).
+  const withSearch = (pathname: string) => ({ pathname, search: location.search });
 
   return (
     <div className="flex h-screen w-full bg-gray-50 text-gray-900 font-sans">
@@ -71,62 +100,40 @@ export default function AdminDashboard() {
       <div className="w-64 bg-white border-r border-gray-200 flex flex-col">
         <div className="p-6 border-b border-gray-200">
           <h1 className="text-2xl font-bold">CMS Admin</h1>
+          {(isAdmin || activeOrg !== DEFAULT_ORG_ID) && (
+            <p className="mt-1 flex items-center gap-1.5 text-xs text-gray-500">
+              <Building2 className="h-3.5 w-3.5" />
+              Hotel: <span className="font-mono font-medium text-gray-700">{activeOrg}</span>
+            </p>
+          )}
         </div>
         <nav className="flex-1 p-4 space-y-2">
-          <Link
-            to="/admin"
-            className={`flex items-center space-x-3 px-4 py-3 rounded-lg transition-colors ${
-              location.pathname === '/admin' ? 'bg-blue-50 text-blue-700 font-medium' : 'hover:bg-gray-100'
-            }`}
-          >
-            <Settings className="w-5 h-5" />
-            <span>Configuración</span>
-          </Link>
-          <Link
-            to="/admin/animation"
-            className={`flex items-center space-x-3 px-4 py-3 rounded-lg transition-colors ${
-              location.pathname === '/admin/animation' ? 'bg-blue-50 text-blue-700 font-medium' : 'hover:bg-gray-100'
-            }`}
-          >
-            <CalendarDays className="w-5 h-5" />
-            <span>Animación</span>
-          </Link>
-          <Link
-            to="/admin/environment"
-            className={`flex items-center space-x-3 px-4 py-3 rounded-lg transition-colors ${
-              location.pathname === '/admin/environment' ? 'bg-blue-50 text-blue-700 font-medium' : 'hover:bg-gray-100'
-            }`}
-          >
-            <Map className="w-5 h-5" />
-            <span>Entorno y Sostenibilidad</span>
-          </Link>
-          <Link
-            to="/admin/screens"
-            className={`flex items-center space-x-3 px-4 py-3 rounded-lg transition-colors ${
-              location.pathname === '/admin/screens' ? 'bg-blue-50 text-blue-700 font-medium' : 'hover:bg-gray-100'
-            }`}
-          >
-            <MonitorSmartphone className="w-5 h-5" />
-            <span>Pantallas</span>
-          </Link>
-          <Link
-            to="/admin/playlists"
-            className={`flex items-center space-x-3 px-4 py-3 rounded-lg transition-colors ${
-              location.pathname === '/admin/playlists' ? 'bg-blue-50 text-blue-700 font-medium' : 'hover:bg-gray-100'
-            }`}
-          >
-            <ListVideo className="w-5 h-5" />
-            <span>Playlists</span>
-          </Link>
-          <Link
-            to="/admin/menus"
-            className={`flex items-center space-x-3 px-4 py-3 rounded-lg transition-colors ${
-              location.pathname === '/admin/menus' ? 'bg-blue-50 text-blue-700 font-medium' : 'hover:bg-gray-100'
-            }`}
-          >
-            <UtensilsCrossed className="w-5 h-5" />
-            <span>Cartas</span>
-          </Link>
+          {allowed.map((section) => {
+            const Icon = section.icon;
+            const full = `/admin${section.path ? `/${section.path}` : ''}`;
+            const active = location.pathname === full || (section.path === '' && location.pathname === '/admin');
+            return (
+              <Link
+                key={section.path}
+                to={withSearch(full)}
+                className={`flex items-center space-x-3 px-4 py-3 rounded-lg transition-colors ${
+                  active ? 'bg-blue-50 text-blue-700 font-medium' : 'hover:bg-gray-100'
+                }`}
+              >
+                <Icon className="w-5 h-5" />
+                <span>{section.label}</span>
+              </Link>
+            );
+          })}
+          {isAdmin && (
+            <Link
+              to="/console"
+              className="flex items-center space-x-3 px-4 py-3 rounded-lg transition-colors hover:bg-gray-100 text-gray-600"
+            >
+              <Building2 className="w-5 h-5" />
+              <span>Consola (hoteles)</span>
+            </Link>
+          )}
         </nav>
 
         <div className="p-4 border-t border-gray-200 space-y-4">
@@ -135,7 +142,7 @@ export default function AdminDashboard() {
             <span>Ver Tótem</span>
           </Link>
 
-          <AddAdminForm />
+          {isAdmin && <AddAdminForm />}
 
           <div className="border-t border-gray-200 pt-3">
             <p className="mb-2 truncate text-xs text-gray-500" title={user?.email ?? ''}>
@@ -155,12 +162,19 @@ export default function AdminDashboard() {
       {/* Main Content */}
       <div className="flex-1 overflow-auto p-8">
         <Routes>
-          <Route path="/" element={<MarketingPanel />} />
-          <Route path="/animation" element={<AnimationPanel />} />
-          <Route path="/environment" element={<EnvironmentPanel />} />
-          <Route path="/screens" element={<ScreensPanel />} />
-          <Route path="/playlists" element={<PlaylistPanel />} />
-          <Route path="/menus" element={<MenuPanel />} />
+          {SECTIONS.map((section) => (
+            <Route
+              key={section.path}
+              path={`/${section.path}`}
+              element={
+                can(section.role) ? (
+                  section.element
+                ) : (
+                  <Navigate to={withSearch(firstAllowedPath)} replace />
+                )
+              }
+            />
+          ))}
         </Routes>
       </div>
     </div>

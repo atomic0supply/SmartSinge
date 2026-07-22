@@ -4,13 +4,19 @@ import { Loader2, ShieldAlert, LogOut } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 
 /**
- * Protege las rutas del panel: exige sesión iniciada y rol de admin.
- * - Sin resolver aún → spinner.
- * - Sin sesión → redirige a /login (recordando el destino).
- * - Con sesión pero sin permisos → pantalla de acceso denegado.
+ * Protege rutas privadas:
+ * - `level="staff"` (por defecto): superadmins y empleados con algún rol (CMS /admin).
+ * - `level="admin"`: solo superadmins de LUMEN (consola /console).
+ * Sin resolver aún → spinner; sin sesión → /login; sin permisos → acceso denegado.
  */
-export default function RequireAdmin({ children }: { children: React.ReactNode }) {
-  const { user, isAdmin, loading, signOutUser } = useAuth();
+export default function RequireAdmin({
+  children,
+  level = 'staff',
+}: {
+  children: React.ReactNode;
+  level?: 'staff' | 'admin';
+}) {
+  const { user, isAdmin, isStaff, loading, signOutUser } = useAuth();
   const location = useLocation();
 
   if (loading) {
@@ -25,7 +31,9 @@ export default function RequireAdmin({ children }: { children: React.ReactNode }
     return <Navigate to="/login" state={{ from: location }} replace />;
   }
 
-  if (!isAdmin) {
+  const allowed = level === 'admin' ? isAdmin : isStaff;
+
+  if (!allowed) {
     return (
       <div className="flex min-h-screen flex-col items-center justify-center gap-4 bg-gray-50 px-4 text-center">
         <div className="flex h-14 w-14 items-center justify-center rounded-full bg-red-100 text-red-600">
@@ -34,8 +42,12 @@ export default function RequireAdmin({ children }: { children: React.ReactNode }
         <div>
           <h1 className="text-lg font-bold text-gray-900">Acceso denegado</h1>
           <p className="mt-1 max-w-sm text-sm text-gray-500">
-            La cuenta <span className="font-medium">{user.email}</span> no tiene permisos de
-            administrador. Contacta con un admin para que te promocione.
+            {level === 'admin'
+              ? 'Esta consola es solo para administradores de LUMEN.'
+              : (
+                <>La cuenta <span className="font-medium">{user.email}</span> no tiene permisos.
+                Pide a tu administrador que te asigne un rol.</>
+              )}
           </p>
         </div>
         <div className="flex items-center gap-3">

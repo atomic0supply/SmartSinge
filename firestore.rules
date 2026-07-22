@@ -14,48 +14,96 @@ service cloud.firestore {
       );
     }
 
-    // Contenido por perfil (esquema actual): profiles/{profileId}/slices/{slice}
+    // --- Acceso por organización (claims { orgId, roles } de setUserAccess) ---
+
+    function tokenOrg() {
+      return request.auth.token.get('orgId', '');
+    }
+
+    function tokenRoles() {
+      return request.auth.token.get('roles', []);
+    }
+
+    function hasOrgRole(orgId, role) {
+      return isSignedIn() && orgId != '' && tokenOrg() == orgId && role in tokenRoles();
+    }
+
+    // Organizaciones (hoteles/negocios). Gestionadas desde /console.
+    match /orgs/{orgId} {
+      allow get: if isAdmin() || (isSignedIn() && tokenOrg() == orgId);
+      allow list, create, update, delete: if isAdmin();
+    }
+
+    // Espejo de accesos de usuario; lo escribe SOLO la function setUserAccess.
+    match /users/{uid} {
+      allow get: if isAdmin() || (isSignedIn() && request.auth.uid == uid);
+      allow list: if isAdmin();
+      allow write: if false;
+    }
+
+    // Contenido por perfil. Convención: profileId == orgId, así los roles del
+    // token autorizan directamente su perfil sin lecturas extra.
     match /profiles/{profileId} {
       allow read: if true;
       allow write: if isAdmin();
 
       match /slices/{sliceId} {
         allow read: if true;
-        allow write: if isAdmin();
+        allow write: if isAdmin()
+          || (sliceId == 'content' && hasOrgRole(profileId, 'marketing'))
+          || (sliceId == 'marketing' && hasOrgRole(profileId, 'marketing'))
+          || (sliceId == 'animation' && hasOrgRole(profileId, 'animation'))
+          || (sliceId == 'environment' && hasOrgRole(profileId, 'entorno'));
       }
     }
 
-    // Pantallas físicas. `get` público (el tótem carga su perfil sin auth),
-    // `list` solo admin para no exponer el inventario completo.
+    // Pantallas físicas. `get` público (el tótem carga su perfil sin auth);
+    // `list` para superadmins o consultas del propio org (where orgId ==).
     // Excepción: el heartbeat del dispositivo puede tocar SOLO `lastSeenAt`.
     match /screens/{screenId} {
       allow get: if true;
-      allow list: if isAdmin();
-      allow create, delete: if isAdmin();
+      allow list: if isAdmin() || (isSignedIn() && resource.data.orgId == tokenOrg());
+      allow create: if isAdmin() || hasOrgRole(request.resource.data.orgId, 'pantallas');
+      allow delete: if isAdmin() || hasOrgRole(resource.data.orgId, 'pantallas');
       allow update: if isAdmin()
+        || (hasOrgRole(resource.data.orgId, 'pantallas')
+            && request.resource.data.orgId == resource.data.orgId)
         || request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastSeenAt']);
     }
 
     // Códigos de emparejamiento: el código es el secreto → `get` público,
-    // nunca listables; solo el CMS los crea/borra.
+    // nunca listables. Los crea el superadmin o el rol pantallas del org
+    // dueño de la pantalla (verificado con una lectura).
     match /pairingCodes/{code} {
       allow get: if true;
       allow list: if false;
-      allow create, update, delete: if isAdmin();
+      allow create: if isAdmin() || hasOrgRole(
+        get(/databases/$(database)/documents/screens/$(request.resource.data.screenId)).data.orgId,
+        'pantallas'
+      );
+      allow update, delete: if isAdmin();
     }
 
     // Playlists del modo signage-loop: los totems las leen sin auth.
     match /playlists/{playlistId} {
       allow get: if true;
-      allow list: if isAdmin();
-      allow write: if isAdmin();
+      allow list: if isAdmin() || (isSignedIn() && resource.data.orgId == tokenOrg());
+      allow create: if isAdmin() || hasOrgRole(request.resource.data.orgId, 'marketing');
+      allow delete: if isAdmin() || hasOrgRole(resource.data.orgId, 'marketing');
+      allow update: if isAdmin()
+        || (hasOrgRole(resource.data.orgId, 'marketing')
+            && request.resource.data.orgId == resource.data.orgId);
     }
 
     // Cartas de restaurante: las leen el tótem menu-board y la carta móvil QR.
     match /menus/{menuId} {
       allow get: if true;
-      allow list: if isAdmin();
-      allow write: if isAdmin();
+      allow list: if isAdmin() || (isSignedIn() && resource.data.orgId == tokenOrg());
+      allow create: if isAdmin() || hasOrgRole(request.resource.data.orgId, 'cocina');
+      allow delete: if isAdmin() || hasOrgRole(resource.data.orgId, 'cocina');
+      allow update: if isAdmin()
+        || (hasOrgRole(resource.data.orgId, 'cocina')
+            && request.resource.data.orgId == resource.data.orgId);
     }
 
     // Public CMS content for the totem (read-only for everyone, admin-only writes)

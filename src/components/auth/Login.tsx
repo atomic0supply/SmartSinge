@@ -22,7 +22,7 @@ function authErrorMessage(code: string): string {
 }
 
 export default function Login() {
-  const { user, isAdmin, loading, signIn } = useAuth();
+  const { user, isStaff, loading, signIn } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -33,8 +33,8 @@ export default function Login() {
 
   const from = (location.state as { from?: Location } | null)?.from?.pathname ?? '/admin';
 
-  // Si ya hay sesión de admin, no mostramos el login.
-  if (!loading && user && isAdmin) {
+  // Si ya hay sesión con permisos (superadmin o empleado), no mostramos el login.
+  if (!loading && user && isStaff) {
     return <Navigate to={from} replace />;
   }
 

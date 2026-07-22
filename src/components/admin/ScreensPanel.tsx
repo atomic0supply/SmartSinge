@@ -17,6 +17,7 @@ import {
   subscribeScreens,
   updateScreen,
 } from '../../services/screens';
+import { useActiveOrg } from '../../hooks/useActiveOrg';
 import { subscribeMenus } from '../../services/menus';
 import { subscribePlaylists } from '../../services/playlists';
 import { CUSTOM_THEME_ID, THEME_PRESETS } from '../../themes/presets';
@@ -294,17 +295,18 @@ export default function ScreensPanel() {
   const [mode, setMode] = useState<ScreenMode>('interactive');
   const [orientation, setOrientation] = useState<Orientation>('portrait');
   const [creating, setCreating] = useState(false);
+  const activeOrg = useActiveOrg();
 
-  useEffect(() => subscribeScreens(setScreens), []);
-  useEffect(() => subscribePlaylists(setPlaylists), []);
-  useEffect(() => subscribeMenus(setMenus), []);
+  useEffect(() => subscribeScreens(setScreens, activeOrg), [activeOrg]);
+  useEffect(() => subscribePlaylists(setPlaylists, activeOrg), [activeOrg]);
+  useEffect(() => subscribeMenus(setMenus, activeOrg), [activeOrg]);
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim() || creating) return;
     setCreating(true);
     try {
-      await createScreen({ name: name.trim(), mode, orientation });
+      await createScreen({ name: name.trim(), mode, orientation }, activeOrg);
       setName('');
     } finally {
       setCreating(false);

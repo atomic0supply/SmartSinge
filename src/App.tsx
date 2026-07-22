@@ -4,14 +4,14 @@
  */
 
 import { BrowserRouter, Routes, Route } from 'react-router-dom';
-import AdminDashboard from './components/admin/AdminDashboard';
+import AdminArea from './components/admin/AdminArea';
+import ConsolePanel from './components/console/ConsolePanel';
 import TotemPreview from './components/TotemPreview';
 import Login from './components/auth/Login';
 import RequireAdmin from './components/auth/RequireAdmin';
 import ScreenRouter from './components/ScreenRouter';
 import PairingScreen from './components/PairingScreen';
 import MobileMenu from './components/MobileMenu';
-import { AppProvider } from './context/AppContext';
 import { AuthProvider } from './context/AuthContext';
 
 export default function App() {
@@ -29,13 +29,21 @@ export default function App() {
           {/* Vista previa a resolución del tótem (solo embebe `/` en un iframe). */}
           <Route path="/preview" element={<TotemPreview />} />
           <Route path="/login" element={<Login />} />
+          {/* CMS: superadmins y empleados con rol; el org activo decide el perfil. */}
           <Route
             path="/admin/*"
             element={
-              <RequireAdmin>
-                <AppProvider>
-                  <AdminDashboard />
-                </AppProvider>
+              <RequireAdmin level="staff">
+                <AdminArea />
+              </RequireAdmin>
+            }
+          />
+          {/* Consola LUMEN: hoteles, totems y cuentas. Solo superadmins. */}
+          <Route
+            path="/console"
+            element={
+              <RequireAdmin level="admin">
+                <ConsolePanel />
               </RequireAdmin>
             }
           />

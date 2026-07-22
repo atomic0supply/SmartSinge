@@ -14,6 +14,7 @@ import {
   UtensilsCrossed,
 } from 'lucide-react';
 import { useAppContext } from '../../context/AppContext';
+import { useActiveOrg } from '../../hooks/useActiveOrg';
 import { subscribeMenus } from '../../services/menus';
 import {
   createPlaylist,
@@ -202,8 +203,9 @@ export default function PlaylistPanel() {
   const slidesRef = useRef(slides);
   slidesRef.current = slides;
 
-  useEffect(() => subscribePlaylists(setPlaylists), []);
-  useEffect(() => subscribeMenus(setMenus), []);
+  const activeOrg = useActiveOrg();
+  useEffect(() => subscribePlaylists(setPlaylists, activeOrg), [activeOrg]);
+  useEffect(() => subscribeMenus(setMenus, activeOrg), [activeOrg]);
 
   const selected = playlists?.find((p) => p.id === selectedId) ?? null;
 
@@ -236,7 +238,7 @@ export default function PlaylistPanel() {
     if (!newName.trim() || creating) return;
     setCreating(true);
     try {
-      const id = await createPlaylist(newName.trim());
+      const id = await createPlaylist(newName.trim(), activeOrg);
       setNewName('');
       setSelectedId(id);
     } finally {

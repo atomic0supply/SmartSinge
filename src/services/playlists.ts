@@ -7,7 +7,9 @@ import {
   deleteDoc,
   doc,
   onSnapshot,
+  query,
   setDoc,
+  where,
 } from 'firebase/firestore';
 import { db } from '../firebase';
 import type { Playlist } from '../types/models';
@@ -27,10 +29,18 @@ export function subscribePlaylist(
   );
 }
 
-/** Lista completa (solo admins pueden listar, ver firestore.rules). */
-export function subscribePlaylists(onChange: (playlists: Playlist[]) => void): () => void {
+/**
+ * Playlists de un org (o todas si `orgId` es undefined — solo superadmins).
+ */
+export function subscribePlaylists(
+  onChange: (playlists: Playlist[]) => void,
+  orgId?: string,
+): () => void {
+  const source = orgId
+    ? query(collection(db, 'playlists'), where('orgId', '==', orgId))
+    : collection(db, 'playlists');
   return onSnapshot(
-    collection(db, 'playlists'),
+    source,
     (snap) => {
       const playlists = snap.docs
         .map((d) => ({ id: d.id, ...d.data() }) as Playlist)
@@ -47,12 +57,12 @@ function randomId(): string {
   return Math.random().toString(36).slice(2, 10);
 }
 
-export async function createPlaylist(name: string): Promise<string> {
+export async function createPlaylist(name: string, orgId: string): Promise<string> {
   const id = randomId();
   const playlist: Omit<Playlist, 'id'> = {
-    orgId: 'default',
+    orgId,
     name,
-    profileId: 'default',
+    profileId: orgId,
     slides: [],
     transition: 'fade',
     updatedAt: new Date().toISOString(),
