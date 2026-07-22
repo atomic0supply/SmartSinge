@@ -1,18 +1,28 @@
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { format } from 'date-fns';
-import { CloudSun, Info, MapPin, AlertTriangle } from 'lucide-react';
+import { Cloud, CloudRain, Info, Sun, AlertTriangle } from 'lucide-react';
 import { useIdleTimeout } from '../hooks/useIdleTimeout';
+import { useWeather } from '../services/weather';
+import { track } from '../services/analytics';
 import Screensaver from './Screensaver';
 import MainMenu from './MainMenu';
 import ContentScreen from './ContentScreen';
 import { useAppContext } from '../context/AppContext';
+import { resolveTheme, themeToCssVars } from '../themes/applyTheme';
+import { useFontLoader } from '../themes/useFontLoader';
+import type { Screen } from '../types/models';
 
 export type ScreenState = 'screensaver' | 'home' | 'content';
 export type ContentType = 'hotel' | 'services' | 'logistics' | 'transport' | 'animation' | 'sustainability' | null;
 type Lang = 'es' | 'en' | 'de';
 
-export default function TotemLayout() {
+interface TotemLayoutProps {
+  /** Perfil de pantalla física (orientación, tema…); ausente en modo legacy. */
+  screen?: Screen | null;
+}
+
+export default function TotemLayout({ screen: screenProfile }: TotemLayoutProps) {
   const [screen, setScreen] = useState<ScreenState>('screensaver');
   const [activeContent, setActiveContent] = useState<ContentType>(null);
   const [time, setTime] = useState(new Date());
@@ -20,6 +30,7 @@ export default function TotemLayout() {
 
   const { state } = useAppContext();
   const { tokens, activeBanner, hotelLocation } = state;
+  const weather = useWeather(hotelLocation.municipioCode);
 
   // Update clock every minute
   useEffect(() => {
@@ -37,6 +48,12 @@ export default function TotemLayout() {
   const handleMenuSelect = (content: ContentType) => {
     setActiveContent(content);
     setScreen('content');
+    if (content) track('totem_section_open', { section: content });
+  };
+
+  const handleLangSelect = (next: Lang) => {
+    setLang(next);
+    track('totem_language', { lang: next });
   };
 
   const handleHomeBtn = () => {
@@ -44,21 +61,26 @@ export default function TotemLayout() {
     setActiveContent(null);
   };
 
+  const isLandscape = screenProfile?.orientation === 'landscape';
+
+  // Preset de la pantalla > tokens custom del perfil de contenido.
+  const theme = resolveTheme(screenProfile, tokens);
+  useFontLoader(screenProfile?.themeId);
+
   const totemStyles = {
-    '--primary-color': tokens.primaryColor,
-    '--accent-color': tokens.accentColor,
-    '--bg-color': tokens.bgBase,
-    '--bg-surface': tokens.bgSurface,
-    '--text-primary': tokens.textMain,
-    '--border-radius': tokens.borderRadius,
-    fontFamily: tokens.fontFamily,
-    aspectRatio: '9/16'
+    ...themeToCssVars(theme),
+    aspectRatio: isLandscape ? '16/9' : '9/16'
   } as React.CSSProperties;
 
   return (
     <div className="flex h-full w-full items-center justify-center bg-black">
-      {/* 9:16 Aspect Ratio Enforcer */}
-      <div className="relative flex h-full max-h-[1920px] w-full max-w-[1080px] flex-col overflow-hidden bg-bg-base shadow-2xl overflow-y-auto" style={totemStyles}>
+      {/* Aspect Ratio Enforcer: 9:16 portrait (por defecto) o 16:9 landscape */}
+      <div
+        className={`relative flex h-full w-full flex-col overflow-hidden bg-bg-base shadow-2xl overflow-y-auto ${
+          isLandscape ? 'max-h-[1080px] max-w-[1920px]' : 'max-h-[1920px] max-w-[1080px]'
+        }`}
+        style={totemStyles}
+      >
         
         {/* Active Banner Overlay */}
         <AnimatePresence>
@@ -106,7 +128,10 @@ export default function TotemLayout() {
                   backgroundPosition: 'center',
                 }}
               >
-                <div className="absolute inset-0 bg-black/40" />
+                <div
+                  className="absolute inset-0"
+                  style={{ backgroundColor: theme.overlayColor, opacity: theme.overlayOpacity }}
+                />
               </div>
 
               <div className="h-[12%] w-full shrink-0 flex flex-col justify-center px-8 bg-gradient-to-b from-black/80 via-black/50 to-transparent text-center relative z-10 text-white pb-4">
@@ -131,8 +156,14 @@ export default function TotemLayout() {
 
                    <div className="text-right w-1/3">
                      <div className="flex items-center justify-end space-x-2 text-2xl font-medium drop-shadow-md">
-                       <CloudSun className="h-6 w-6 text-primary" />
-                       <span>24°C</span>
+                       {weather.condition === 'sunny' ? (
+                         <Sun className="h-6 w-6 text-primary" />
+                       ) : weather.condition === 'rainy' ? (
+                         <CloudRain className="h-6 w-6 text-primary" />
+                       ) : (
+                         <Cloud className="h-6 w-6 text-primary" />
+                       )}
+                       <span>{weather.tempC !== undefined ? `${Math.round(weather.tempC)}°C` : '—'}</span>
                      </div>
                      <p className="text-white/70 text-sm uppercase tracking-widest mt-1 drop-shadow-sm">CP: {hotelLocation.zipCode}</p>
                    </div>
@@ -194,7 +225,7 @@ export default function TotemLayout() {
                 <div className="flex space-x-6 items-center flex-1 justify-end">
                    <motion.button 
                      whileTap={{ scale: 0.9 }} 
-                     onClick={() => setLang('en')}
+                     onClick={() => handleLangSelect('en')}
                      className={`flex items-center space-x-2 transition-opacity ${lang === 'en' ? 'opacity-100 font-bold' : 'opacity-60 hover:opacity-100'}`}
                    >
                      <span className={`text-3xl drop-shadow-lg ${lang === 'en' ? 'scale-125 transition-transform border-b-2 border-primary pb-1' : ''}`}>🇬🇧</span>
@@ -202,7 +233,7 @@ export default function TotemLayout() {
 
                    <motion.button 
                      whileTap={{ scale: 0.9 }} 
-                     onClick={() => setLang('es')}
+                     onClick={() => handleLangSelect('es')}
                      className={`flex items-center space-x-2 transition-opacity ${lang === 'es' ? 'opacity-100 font-bold' : 'opacity-60 hover:opacity-100'}`}
                    >
                      <span className={`text-3xl drop-shadow-lg ${lang === 'es' ? 'scale-125 transition-transform border-b-2 border-primary pb-1' : ''}`}>🇪🇸</span>
@@ -210,7 +241,7 @@ export default function TotemLayout() {
 
                    <motion.button 
                      whileTap={{ scale: 0.9 }} 
-                     onClick={() => setLang('de')}
+                     onClick={() => handleLangSelect('de')}
                      className={`flex items-center space-x-2 transition-opacity ${lang === 'de' ? 'opacity-100 font-bold' : 'opacity-60 hover:opacity-100'}`}
                    >
                      <span className={`text-3xl drop-shadow-lg ${lang === 'de' ? 'scale-125 transition-transform border-b-2 border-primary pb-1' : ''}`}>🇩🇪</span>

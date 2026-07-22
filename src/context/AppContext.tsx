@@ -1,110 +1,36 @@
 import React, { createContext, useContext, useState, useEffect, useRef, useCallback, useMemo } from 'react';
-import { subscribeCms, writeSlice, extractSlice, type SliceKey } from '../services/cms';
+import { subscribeCms, writeSlice, extractSlice, DEFAULT_PROFILE_ID, type SliceKey } from '../services/cms';
+import type {
+  AppState,
+  ActivityEvent,
+  BannerTranslations,
+  DesignTokens,
+  EnvironmentConfig,
+  Facility,
+  HotelInfo,
+  HotelLocation,
+  Promo,
+  SustainabilityConfig,
+  WeatherCondition,
+} from '../types/models';
 
-export interface DesignTokens {
-  primaryColor: string;
-  accentColor: string;
-  bgBase: string;
-  bgSurface: string;
-  textMain: string;
-  borderRadius: string;
-  fontFamily: string;
-}
-
-export interface Promo {
-  id: string;
-  title: string;
-  timeSlot: 'morning' | 'afternoon' | 'night' | 'all';
-  weatherContext: 'sunny' | 'rainy' | 'cloudy' | 'any';
-  imageUrl: string;
-  active: boolean;
-}
-
-export interface ActivityEvent {
-  id: string;
-  title: string;
-  time: string;
-  date: string; // YYYY-MM-DD format for calendar
-  type: string;
-  location: string;
-}
-
-export interface BannerTranslations {
-  es: string;
-  en: string;
-  de: string;
-}
-
-export interface HotelLocation {
-  name: string;
-  zipCode: string;
-  coordinates: string;
-  airportCode: string;
-}
-
-export interface ScreensaverMedia {
-  id: string;
-  type: 'image' | 'video';
-  url: string;
-}
-
-export interface HotelInfo {
-  description: string;
-  logoUrl: string;
-  totemBgUrl: string;
-  heroImageUrl: string;
-  screensaverMedia: ScreensaverMedia[];
-}
-
-export interface Facility {
-  id: string;
-  title: string;
-  description: string;
-  imageUrl: string;
-  schedule: string;
-}
-
-export interface PointOfInterest {
-  id: string;
-  name: string;
-  description: string;
-  type: string;
-  lat: number;
-  lng: number;
-}
-
-export interface EnvironmentConfig {
-  mapCenter: [number, number];
-  mapZoom: number;
-  mapColor?: string;
-  pois: PointOfInterest[];
-}
-
-export interface SustainabilityMetric {
-  id: string;
-  title: string;
-  value: string;
-  icon: string;
-}
-
-export interface SustainabilityConfig {
-  title: string;
-  description: string;
-  metrics: SustainabilityMetric[];
-}
-
-export interface AppState {
-  tokens: DesignTokens;
-  promos: Promo[];
-  agenda: ActivityEvent[];
-  activeBanner: BannerTranslations | null;
-  hotelLocation: HotelLocation;
-  hotelInfo: HotelInfo;
-  facilities: Facility[];
-  environment: EnvironmentConfig;
-  sustainability: SustainabilityConfig;
-  simulatedWeather: 'auto' | 'sunny' | 'rainy' | 'cloudy';
-}
+// Re-export de los modelos para no romper los imports existentes
+// (los tipos viven ahora en src/types/models.ts).
+export type {
+  AppState,
+  ActivityEvent,
+  BannerTranslations,
+  DesignTokens,
+  EnvironmentConfig,
+  Facility,
+  HotelInfo,
+  HotelLocation,
+  PointOfInterest,
+  Promo,
+  ScreensaverMedia,
+  SustainabilityConfig,
+  SustainabilityMetric,
+} from '../types/models';
 
 /** Estado de sincronización con Firestore, para mostrar un indicador "Guardando…/Guardado". */
 export type SyncStatus = 'idle' | 'saving' | 'saved' | 'error';
@@ -120,11 +46,13 @@ interface AppContextType {
   updateFacilities: (facilities: Facility[]) => void;
   updateEnvironment: (env: Partial<EnvironmentConfig>) => void;
   updateSustainability: (sus: Partial<SustainabilityConfig>) => void;
-  updateSimulatedWeather: (weather: 'auto' | 'sunny' | 'rainy' | 'cloudy') => void;
+  updateSimulatedWeather: (weather: 'auto' | WeatherCondition) => void;
   /** Estado del autosave hacia Firestore. */
   syncStatus: SyncStatus;
   /** true una vez recibido el primer snapshot de Firestore. */
   isRemoteLoaded: boolean;
+  /** Perfil de contenido al que está conectado este provider. */
+  profileId: string;
 }
 
 const getTodayDate = () => new Date().toISOString().split('T')[0];
@@ -155,7 +83,8 @@ const defaultState: AppState = {
     name: 'Grand Horizon Resort',
     zipCode: '07015',
     coordinates: '39.5696,-2.6502',
-    airportCode: 'PMI'
+    airportCode: 'PMI',
+    municipioCode: '07040'
   },
   hotelInfo: {
     description: 'Experimente el lujo en estado puro. Nuestro resort ofrece experiencias inolvidables, combinando vistas espectaculares con un servicio de clase mundial para que sus vacaciones sean simplemente perfectas.',
@@ -210,7 +139,13 @@ function applyRemoteData(prev: AppState, data: Partial<AppState>): AppState {
   return next;
 }
 
-export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+interface AppProviderProps {
+  children: React.ReactNode;
+  /** Perfil de contenido a cargar; por defecto el de la instalación única. */
+  profileId?: string;
+}
+
+export const AppProvider: React.FC<AppProviderProps> = ({ children, profileId = DEFAULT_PROFILE_ID }) => {
   const [state, setState] = useState<AppState>(defaultState);
   const [syncStatus, setSyncStatus] = useState<SyncStatus>('idle');
   const [isRemoteLoaded, setIsRemoteLoaded] = useState(false);
@@ -219,12 +154,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const stateRef = useRef(state);
   stateRef.current = state;
 
+  // El perfil activo, accesible desde los flushes diferidos.
+  const profileIdRef = useRef(profileId);
+  profileIdRef.current = profileId;
+
   // Un temporizador de debounce por slice.
   const timers = useRef<Partial<Record<SliceKey, ReturnType<typeof setTimeout>>>>({});
 
   // --- Lectura en tiempo real desde Firestore -----------------------------
   useEffect(() => {
-    const unsubscribe = subscribeCms(({ slice: _slice, data, hasPendingWrites }) => {
+    // Al cambiar de perfil se parte de los defaults para no arrastrar datos
+    // del perfil anterior en campos que el nuevo no tenga guardados.
+    setState(defaultState);
+    setIsRemoteLoaded(false);
+    const unsubscribe = subscribeCms(profileId, ({ slice: _slice, data, hasPendingWrites }) => {
       setIsRemoteLoaded(true);
       // Ignora los ecos de nuestras propias escrituras optimistas aún sin
       // confirmar: el estado local ya contiene ese valor.
@@ -232,7 +175,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setState((prev) => applyRemoteData(prev, data));
     });
     return unsubscribe;
-  }, []);
+  }, [profileId]);
 
   // Limpia temporizadores pendientes al desmontar.
   useEffect(() => {
@@ -253,7 +196,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     timers.current[slice] = setTimeout(async () => {
       delete timers.current[slice];
       try {
-        await writeSlice(slice, extractSlice(slice, stateRef.current));
+        await writeSlice(profileIdRef.current, slice, extractSlice(slice, stateRef.current));
         setSyncStatus('saved');
       } catch (err) {
         console.error(`[cms] fallo al guardar "${slice}":`, err);
@@ -308,7 +251,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, [scheduleSave]);
 
   // Control de previsualización: solo estado local, no se persiste.
-  const updateSimulatedWeather = useCallback((weather: 'auto' | 'sunny' | 'rainy' | 'cloudy') => {
+  const updateSimulatedWeather = useCallback((weather: 'auto' | WeatherCondition) => {
     setState((prev) => ({ ...prev, simulatedWeather: weather }));
   }, []);
 
@@ -326,8 +269,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     updateSimulatedWeather,
     syncStatus,
     isRemoteLoaded,
+    profileId,
   }), [
-    state, syncStatus, isRemoteLoaded,
+    state, syncStatus, isRemoteLoaded, profileId,
     updateTokens, updateAgenda, setActiveBanner, updatePromos, updateLocation,
     updateHotelInfo, updateFacilities, updateEnvironment, updateSustainability,
     updateSimulatedWeather,

@@ -14,7 +14,52 @@ service cloud.firestore {
       );
     }
 
+    // Contenido por perfil (esquema actual): profiles/{profileId}/slices/{slice}
+    match /profiles/{profileId} {
+      allow read: if true;
+      allow write: if isAdmin();
+
+      match /slices/{sliceId} {
+        allow read: if true;
+        allow write: if isAdmin();
+      }
+    }
+
+    // Pantallas físicas. `get` público (el tótem carga su perfil sin auth),
+    // `list` solo admin para no exponer el inventario completo.
+    // Excepción: el heartbeat del dispositivo puede tocar SOLO `lastSeenAt`.
+    match /screens/{screenId} {
+      allow get: if true;
+      allow list: if isAdmin();
+      allow create, delete: if isAdmin();
+      allow update: if isAdmin()
+        || request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastSeenAt']);
+    }
+
+    // Códigos de emparejamiento: el código es el secreto → `get` público,
+    // nunca listables; solo el CMS los crea/borra.
+    match /pairingCodes/{code} {
+      allow get: if true;
+      allow list: if false;
+      allow create, update, delete: if isAdmin();
+    }
+
+    // Playlists del modo signage-loop: los totems las leen sin auth.
+    match /playlists/{playlistId} {
+      allow get: if true;
+      allow list: if isAdmin();
+      allow write: if isAdmin();
+    }
+
+    // Cartas de restaurante: las leen el tótem menu-board y la carta móvil QR.
+    match /menus/{menuId} {
+      allow get: if true;
+      allow list: if isAdmin();
+      allow write: if isAdmin();
+    }
+
     // Public CMS content for the totem (read-only for everyone, admin-only writes)
+    // (esquema legacy single-tenant; se mantiene por compatibilidad de lectura)
     match /content/{docId} {
       allow read: if true;
       allow write: if isAdmin();

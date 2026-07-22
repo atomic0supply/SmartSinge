@@ -3,7 +3,8 @@ import { motion, AnimatePresence } from 'motion/react';
 import { type ContentType } from './TotemLayout';
 import { Building2, Utensils, CalendarDays, Bus, MapPin, Leaf, CloudRain, Sun, Cloud } from 'lucide-react';
 import { useAppContext } from '../context/AppContext';
-import { useApiWithCache } from '../hooks/useApiWithCache';
+import { useWeather } from '../services/weather';
+import { getCurrentTimeSlot } from '../services/timeSlot';
 
 interface MainMenuProps {
   onSelect: (type: ContentType) => void;
@@ -21,20 +22,10 @@ const MENU_ITEMS = [
 export default function MainMenu({ onSelect }: MainMenuProps) {
   const { state } = useAppContext();
   
-  // Smart Signage Logic: Mock API Response for weather
-  const mockWeatherApi = async () => {
-    // In a real app we'd call AEMET here. Let's return sunny mostly, or random.
-    return { condition: 'sunny' as 'sunny'|'rainy'|'cloudy' };
-  };
-  const weatherData = useApiWithCache('aemet-weather-main', mockWeatherApi, { condition: 'sunny' as 'sunny'|'rainy'|'cloudy' });
-  
-  // Resolve actual context
+  // Smart Signage: clima real (AEMET vía Cloud Function) + franja horaria actual
+  const weatherData = useWeather(state.hotelLocation.municipioCode);
   const actualWeather = state.simulatedWeather === 'auto' ? weatherData.condition : state.simulatedWeather;
-  
-  const currentHour = new Date().getHours();
-  let currentSlot = 'morning';
-  if (currentHour >= 12 && currentHour < 19) currentSlot = 'afternoon';
-  else if (currentHour >= 19) currentSlot = 'night';
+  const currentSlot = getCurrentTimeSlot();
 
   const allActivePromos = state.promos.filter(p => p.active);
   

@@ -1,9 +1,12 @@
 import React, { useState } from 'react';
 import { Routes, Route, Link, useLocation } from 'react-router-dom';
-import { Settings, CalendarDays, MonitorPlay, Map, LogOut, UserPlus, Loader2 } from 'lucide-react';
+import { Settings, CalendarDays, ListVideo, MonitorPlay, MonitorSmartphone, Map, LogOut, UserPlus, Loader2, UtensilsCrossed } from 'lucide-react';
 import MarketingPanel from './MarketingPanel';
 import AnimationPanel from './AnimationPanel';
 import EnvironmentPanel from './EnvironmentPanel';
+import ScreensPanel from './ScreensPanel';
+import PlaylistPanel from './PlaylistPanel';
+import MenuPanel from './MenuPanel';
 import { useAuth } from '../../context/AuthContext';
 import { grantAdminRole } from '../../services/admin';
 
@@ -97,6 +100,33 @@ export default function AdminDashboard() {
             <Map className="w-5 h-5" />
             <span>Entorno y Sostenibilidad</span>
           </Link>
+          <Link
+            to="/admin/screens"
+            className={`flex items-center space-x-3 px-4 py-3 rounded-lg transition-colors ${
+              location.pathname === '/admin/screens' ? 'bg-blue-50 text-blue-700 font-medium' : 'hover:bg-gray-100'
+            }`}
+          >
+            <MonitorSmartphone className="w-5 h-5" />
+            <span>Pantallas</span>
+          </Link>
+          <Link
+            to="/admin/playlists"
+            className={`flex items-center space-x-3 px-4 py-3 rounded-lg transition-colors ${
+              location.pathname === '/admin/playlists' ? 'bg-blue-50 text-blue-700 font-medium' : 'hover:bg-gray-100'
+            }`}
+          >
+            <ListVideo className="w-5 h-5" />
+            <span>Playlists</span>
+          </Link>
+          <Link
+            to="/admin/menus"
+            className={`flex items-center space-x-3 px-4 py-3 rounded-lg transition-colors ${
+              location.pathname === '/admin/menus' ? 'bg-blue-50 text-blue-700 font-medium' : 'hover:bg-gray-100'
+            }`}
+          >
+            <UtensilsCrossed className="w-5 h-5" />
+            <span>Cartas</span>
+          </Link>
         </nav>
 
         <div className="p-4 border-t border-gray-200 space-y-4">
@@ -128,6 +158,9 @@ export default function AdminDashboard() {
           <Route path="/" element={<MarketingPanel />} />
           <Route path="/animation" element={<AnimationPanel />} />
           <Route path="/environment" element={<EnvironmentPanel />} />
+          <Route path="/screens" element={<ScreensPanel />} />
+          <Route path="/playlists" element={<PlaylistPanel />} />
+          <Route path="/menus" element={<MenuPanel />} />
         </Routes>
       </div>
     </div>

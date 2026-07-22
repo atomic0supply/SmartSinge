@@ -1,22 +1,32 @@
 /**
  * Capa de persistencia del CMS ↔ Firestore.
  *
- * Cada "slice" lógico del estado de la app se guarda en un único documento,
- * lo que mantiene las escrituras pequeñas y encaja con las reglas de seguridad
- * (colecciones content / marketing / animation / environment, con lectura
- * pública y escritura solo para admins).
+ * Cada "slice" lógico del estado de la app se guarda en un único documento
+ * bajo el perfil de contenido: `profiles/{profileId}/slices/{slice}`. Esto
+ * permite que cada pantalla física apunte a un perfil distinto manteniendo
+ * las escrituras pequeñas y el patrón onSnapshot + setDoc(merge).
+ *
+ * Compatibilidad: la instalación original guardaba un único juego de
+ * documentos en `content/main`, `marketing/main`, `animation/main` y
+ * `environment/main`. Para el perfil `default`, si el documento nuevo aún no
+ * existe se cae a leer el legacy hasta que la migración
+ * (`functions/scripts/migrate-to-profiles.mjs`) o el primer guardado del CMS
+ * creen la ruta nueva.
  *
  * El tótem público se suscribe en tiempo real vía onSnapshot; el panel de admin
  * escribe con setDoc(merge). El debounce de las escrituras vive en AppContext.
  */
-import { doc, onSnapshot, setDoc, type DocumentData } from 'firebase/firestore';
+import { doc, onSnapshot, setDoc, type DocumentData, type DocumentReference } from 'firebase/firestore';
 import { db } from '../firebase';
-import type { AppState } from '../context/AppContext';
+import type { AppState } from '../types/models';
 
 export type SliceKey = 'content' | 'marketing' | 'animation' | 'environment';
 
-/** Ruta [colección, docId] de cada slice. Un solo doc "main" por colección. */
-const DOC_PATH: Record<SliceKey, readonly [string, string]> = {
+/** Perfil de contenido usado cuando una pantalla no especifica otro. */
+export const DEFAULT_PROFILE_ID = 'default';
+
+/** Ruta [colección, docId] legacy de cada slice (esquema single-tenant). */
+const LEGACY_DOC_PATH: Record<SliceKey, readonly [string, string]> = {
   content: ['content', 'main'],
   marketing: ['marketing', 'main'],
   animation: ['animation', 'main'],
@@ -29,6 +39,10 @@ export const SLICE_KEYS: readonly SliceKey[] = [
   'animation',
   'environment',
 ];
+
+function sliceRef(profileId: string, slice: SliceKey): DocumentReference {
+  return doc(db, 'profiles', profileId, 'slices', slice);
+}
 
 /** Claves de AppState que pertenecen a cada documento. */
 const SLICE_FIELDS: Record<SliceKey, readonly (keyof AppState)[]> = {
@@ -63,9 +77,12 @@ export function extractSlice(key: SliceKey, state: AppState): Partial<AppState> 
 }
 
 /** Escribe un slice completo en Firestore (merge para no borrar otros campos). */
-export function writeSlice(key: SliceKey, data: Partial<AppState>): Promise<void> {
-  const [col, id] = DOC_PATH[key];
-  return setDoc(doc(db, col, id), data as DocumentData, { merge: true });
+export function writeSlice(
+  profileId: string,
+  key: SliceKey,
+  data: Partial<AppState>,
+): Promise<void> {
+  return setDoc(sliceRef(profileId, key), data as DocumentData, { merge: true });
 }
 
 export interface RemoteUpdate {
@@ -76,27 +93,68 @@ export interface RemoteUpdate {
 }
 
 /**
- * Suscribe a los 4 documentos del CMS. Llama a `onRemote` cada vez que un
+ * Suscribe a los 4 documentos del perfil. Llama a `onRemote` cada vez que un
  * documento cambia en el servidor (o localmente). Devuelve la función para
  * cancelar todas las suscripciones.
+ *
+ * Mientras el documento nuevo no exista y el perfil sea `default`, se escucha
+ * también el documento legacy; en cuanto llega el primer snapshot con datos en
+ * la ruta nueva, el fallback se cancela.
  */
-export function subscribeCms(onRemote: (update: RemoteUpdate) => void): () => void {
+export function subscribeCms(
+  profileId: string,
+  onRemote: (update: RemoteUpdate) => void,
+): () => void {
   const unsubs = SLICE_KEYS.map((slice) => {
-    const [col, id] = DOC_PATH[slice];
-    return onSnapshot(
-      doc(db, col, id),
+    let legacyUnsub: (() => void) | null = null;
+
+    const stopLegacy = () => {
+      if (legacyUnsub) {
+        legacyUnsub();
+        legacyUnsub = null;
+      }
+    };
+
+    const unsub = onSnapshot(
+      sliceRef(profileId, slice),
       (snap) => {
-        if (!snap.exists()) return; // sin doc todavía → se mantienen los defaults locales
-        onRemote({
-          slice,
-          data: snap.data() as Partial<AppState>,
-          hasPendingWrites: snap.metadata.hasPendingWrites,
-        });
+        if (snap.exists()) {
+          stopLegacy();
+          onRemote({
+            slice,
+            data: snap.data() as Partial<AppState>,
+            hasPendingWrites: snap.metadata.hasPendingWrites,
+          });
+          return;
+        }
+        // Sin doc en la ruta nueva → fallback legacy (solo perfil default).
+        if (profileId === DEFAULT_PROFILE_ID && !legacyUnsub) {
+          const [col, id] = LEGACY_DOC_PATH[slice];
+          legacyUnsub = onSnapshot(
+            doc(db, col, id),
+            (legacySnap) => {
+              if (!legacySnap.exists()) return; // sin datos → defaults locales
+              onRemote({
+                slice,
+                data: legacySnap.data() as Partial<AppState>,
+                hasPendingWrites: legacySnap.metadata.hasPendingWrites,
+              });
+            },
+            (err) => {
+              console.error(`[cms] error en snapshot legacy de "${slice}":`, err);
+            },
+          );
+        }
       },
       (err) => {
         console.error(`[cms] error en snapshot de "${slice}":`, err);
       },
     );
+
+    return () => {
+      unsub();
+      stopLegacy();
+    };
   });
 
   return () => unsubs.forEach((unsub) => unsub());

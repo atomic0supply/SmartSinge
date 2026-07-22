@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { useAppContext, HotelLocation } from '../../context/AppContext';
+import { useAppContext, type HotelLocation, type Promo } from '../../context/AppContext';
 import FirebaseUploader from './FirebaseUploader';
 
 export default function MarketingPanel() {
@@ -108,12 +108,23 @@ export default function MarketingPanel() {
                 </div>
                 <div className="space-y-2">
                   <label className="block text-sm font-medium text-gray-700">Código Aeropuerto (IATA)</label>
-                  <input 
-                     type="text" 
+                  <input
+                     type="text"
                      value={hotelLocation.airportCode}
                      onChange={(e) => handleLocationChange('airportCode', e.target.value)}
                      className="w-full border border-gray-300 rounded-md px-3 py-2 uppercase font-mono text-sm"
                      maxLength={3}
+                  />
+                </div>
+                <div className="space-y-2">
+                  <label className="block text-sm font-medium text-gray-700">Municipio INE (clima AEMET)</label>
+                  <input
+                     type="text"
+                     value={hotelLocation.municipioCode ?? ''}
+                     onChange={(e) => handleLocationChange('municipioCode', e.target.value)}
+                     className="w-full border border-gray-300 rounded-md px-3 py-2 font-mono text-sm"
+                     placeholder="07040 (Palma)"
+                     maxLength={5}
                   />
                 </div>
               </div>
@@ -417,7 +428,7 @@ export default function MarketingPanel() {
                        <label className="text-xs font-medium text-gray-500 uppercase">Franja Horaria o Sector</label>
                        <select
                          value={promo.timeSlot}
-                         onChange={(e) => updatePromos(state.promos.map(p => p.id === promo.id ? { ...p, timeSlot: e.target.value } : p))}
+                         onChange={(e) => updatePromos(state.promos.map(p => p.id === promo.id ? { ...p, timeSlot: e.target.value as Promo['timeSlot'] } : p))}
                          className="w-full text-sm border border-gray-300 rounded-md px-3 py-2"
                        >
                          <option value="all">Siempre Visible</option>

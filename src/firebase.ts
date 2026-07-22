@@ -1,18 +1,27 @@
 import { initializeApp } from 'firebase/app';
 import { getAnalytics, isSupported as analyticsIsSupported, type Analytics } from 'firebase/analytics';
 import { getAuth, connectAuthEmulator } from 'firebase/auth';
-import { getFirestore, connectFirestoreEmulator } from 'firebase/firestore';
+import {
+  initializeFirestore,
+  connectFirestoreEmulator,
+  persistentLocalCache,
+  persistentMultipleTabManager,
+} from 'firebase/firestore';
 import { getStorage, connectStorageEmulator } from 'firebase/storage';
 import { getFunctions, connectFunctionsEmulator } from 'firebase/functions';
 import firebaseConfig from '../firebase-applet-config.json';
 
 const app = initializeApp(firebaseConfig);
 
-export const db = getFirestore(app);
+// Caché local persistente: los tótems siguen mostrando el último contenido
+// aunque se corte el wifi (crítico en bares/terrazas).
+export const db = initializeFirestore(app, {
+  localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }),
+});
 export const auth = getAuth(app);
 export const storage = getStorage(app);
-// Las Cloud Functions callable (p. ej. grantAdminRole) viven en us-central1.
-export const functions = getFunctions(app, 'us-central1');
+// Las Cloud Functions callable (p. ej. grantAdminRole) viven en europe-west1.
+export const functions = getFunctions(app, 'europe-west1');
 
 // Conexión opcional a los emuladores locales de Firebase (puertos en firebase.json).
 // Actívala con VITE_USE_EMULATORS=true para desarrollar/probar sin tocar producción.

@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { useAppContext, ActivityEvent } from '../../context/AppContext';
+import { useAppContext, type ActivityEvent } from '../../context/AppContext';
+import { translateTexts } from '../../services/translate';
 import { GripVertical, Trash2, Plus, BellRing, Sparkles, Loader2, Calendar as CalendarIcon, List, Repeat, ChevronLeft, ChevronRight, X } from 'lucide-react';
 
 export default function AnimationPanel() {
@@ -22,17 +23,21 @@ export default function AnimationPanel() {
     recurrenceCount: 4
   });
 
-  const handlePublishWithAITranslation = () => {
-    if (!bannerInput.trim()) return;
+  const handlePublishWithAITranslation = async () => {
+    const text = bannerInput.trim();
+    if (!text) return;
     setIsTranslating(true);
-    setTimeout(() => {
-      setActiveBanner({
-        es: bannerInput,
-        en: `[AI Translated] ${bannerInput}`,
-        de: `[KI Übersetzt] ${bannerInput}`,
-      });
+    try {
+      const [t] = await translateTexts([text], 'banner');
+      setActiveBanner({ es: text, en: t.en, de: t.de });
+    } catch (err) {
+      console.error('[banner] fallo al traducir con IA:', err);
+      // Sin traducción disponible: se publica el original en los tres idiomas.
+      setActiveBanner({ es: text, en: text, de: text });
+      window.alert('No se pudo traducir con IA; el aviso se publica en español en todos los idiomas.');
+    } finally {
       setIsTranslating(false);
-    }, 1500);
+    }
   };
 
   const handleClearBanner = () => {

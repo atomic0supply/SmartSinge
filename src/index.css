@@ -4,11 +4,14 @@
 @theme {
   --font-sans: "Montserrat", ui-sans-serif, system-ui, sans-serif;
   --font-serif: "Playfair Display", ui-serif, Georgia, serif;
+  --font-heading: var(--heading-font);
   --color-primary: var(--primary-color);
   --color-accent: var(--accent-color);
   --color-bg-base: var(--bg-color);
   --color-bg-surface: var(--bg-surface);
   --color-text-main: var(--text-primary);
+  --color-text-muted: var(--text-muted);
+  --color-overlay: var(--overlay-color);
   --radius-totem: var(--border-radius);
 }
 
@@ -18,7 +21,11 @@
   --bg-color: #F8F5F2;         /* Totem Frame/Surface */
   --bg-surface: #FDFCFB;       /* Panels/Cards */
   --text-primary: #2D2926;     /* Deep Charcoal */
+  --text-muted: #6B7280;       /* Texto secundario */
   --border-radius: 24px;       /* Redondeo de tarjetas */
+  --heading-font: "Playfair Display", serif; /* Tipografía de títulos */
+  --overlay-color: #000000;    /* Velo sobre imágenes de fondo */
+  --overlay-opacity: 0.4;
 }
 
 html, body, #root {

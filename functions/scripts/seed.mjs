@@ -42,6 +42,7 @@ const content = {
     zipCode: '07015',
     coordinates: '39.5696,-2.6502',
     airportCode: 'PMI',
+    municipioCode: '07040',
   },
   hotelInfo: {
     description:
@@ -126,20 +127,123 @@ async function seedAdmin() {
   console.log(`✔ Admin de prueba listo: ${email} (uid ${user.uid})`);
 }
 
+const lt = (es, en, de) => ({ es, en, de });
+
+/** Carta de demo con 3 idiomas, alérgenos UE y menú del día. */
+const demoMenu = {
+  orgId: 'default',
+  name: 'Carta Terraza',
+  currency: 'EUR',
+  daily: {
+    title: lt('Menú del día', 'Menu of the day', 'Tagesmenü'),
+    price: 1650,
+    courses: [
+      { label: lt('Primero', 'Starter', 'Vorspeise'), options: [lt('Trampó mallorquín', 'Majorcan trampó salad', 'Mallorquinischer Trampó-Salat'), lt('Crema de calabaza', 'Pumpkin cream', 'Kürbiscremesuppe')] },
+      { label: lt('Segundo', 'Main', 'Hauptgericht'), options: [lt('Lomo de dorada', 'Sea bream fillet', 'Doradenfilet'), lt('Frito mallorquín', 'Majorcan "frito"', 'Mallorquinisches "Frito"')] },
+      { label: lt('Postre', 'Dessert', 'Nachtisch'), options: [lt('Gató con helado', 'Almond cake with ice cream', 'Mandelkuchen mit Eis')] },
+    ],
+  },
+  categories: [
+    {
+      id: 'entrantes',
+      name: lt('Entrantes', 'Starters', 'Vorspeisen'),
+      items: [
+        { id: 'pa-amb-oli', name: lt('Pa amb oli de jamón', 'Pa amb oli with ham', 'Pa amb oli mit Schinken'), description: lt('Pan payés, tomate de ramellet, jamón ibérico', 'Country bread, ramellet tomato, Iberian ham', 'Bauernbrot, Ramellet-Tomate, iberischer Schinken'), price: 950, allergens: ['gluten'], tags: ['house-special'], available: true },
+        { id: 'croquetas', name: lt('Croquetas de sobrasada', 'Sobrasada croquettes', 'Sobrasada-Kroketten'), price: 850, allergens: ['gluten', 'milk', 'eggs'], tags: [], available: true },
+        { id: 'gambas', name: lt('Gambas al ajillo', 'Garlic prawns', 'Knoblauchgarnelen'), price: 1450, allergens: ['crustaceans'], tags: ['spicy'], available: true },
+      ],
+    },
+    {
+      id: 'principales',
+      name: lt('Principales', 'Mains', 'Hauptgerichte'),
+      items: [
+        { id: 'paella', name: lt('Paella de marisco', 'Seafood paella', 'Meeresfrüchte-Paella'), description: lt('Mínimo 2 personas', 'Minimum 2 people', 'Mindestens 2 Personen'), price: 1950, priceSuffix: '/pers.', allergens: ['crustaceans', 'molluscs', 'fish'], tags: ['house-special'], available: true },
+        { id: 'tumbet', name: lt('Tumbet con huevo', 'Tumbet with egg', 'Tumbet mit Ei'), price: 1250, allergens: ['eggs'], tags: ['vegetarian'], available: true },
+        { id: 'lechona', name: lt('Lechona asada', 'Roast suckling pig', 'Gebratenes Spanferkel'), price: 1850, allergens: [], tags: [], available: true },
+      ],
+    },
+    {
+      id: 'postres',
+      name: lt('Postres', 'Desserts', 'Nachspeisen'),
+      items: [
+        { id: 'gato', name: lt('Gató de almendra', 'Almond cake', 'Mandelkuchen'), price: 650, allergens: ['nuts', 'eggs', 'milk'], tags: ['house-special'], available: true },
+        { id: 'helados', name: lt('Helados artesanos', 'Artisan ice cream', 'Hausgemachtes Eis'), price: 550, allergens: ['milk'], tags: ['gluten-free'], available: true },
+      ],
+    },
+  ],
+  updatedAt: new Date().toISOString(),
+};
+
+/** Playlist de demo con los tipos de slide de plantilla. */
+const demoPlaylist = {
+  orgId: 'default',
+  name: 'Loop Lobby',
+  profileId: 'default',
+  transition: 'fade',
+  slides: [
+    { id: 's1', type: 'weather-clock', timeSlot: 'all', durationSec: 10 },
+    { id: 's2', type: 'promo', promoId: '1', timeSlot: 'morning', durationSec: 8 },
+    { id: 's3', type: 'promo', promoId: '3', timeSlot: 'night', durationSec: 8 },
+    { id: 's4', type: 'agenda', timeSlot: 'all', durationSec: 12 },
+    { id: 's5', type: 'image', url: 'https://images.unsplash.com/photo-1540555700478-4be289fbecef?auto=format&fit=crop&q=80&w=1080', timeSlot: 'all', durationSec: 8, kenburns: true },
+    { id: 's6', type: 'menu-summary', menuId: 'demo-menu', timeSlot: 'all', durationSec: 12 },
+  ],
+  updatedAt: new Date().toISOString(),
+};
+
+/**
+ * Siembra 3 pantallas de demo, una por modo, con ids fijos para poder abrirlas
+ * directamente: /s/demo-lobby, /s/demo-signage, /s/demo-carta.
+ */
+async function seedScreens() {
+  const now = new Date().toISOString();
+  const screens = [
+    { id: 'demo-lobby', name: 'Tótem Lobby (demo)', mode: 'interactive', themeId: 'custom' },
+    { id: 'demo-signage', name: 'Tótem Animación (demo)', mode: 'signage-loop', themeId: 'mediterraneo', playlistId: 'demo-playlist' },
+    { id: 'demo-carta', name: 'Carta Terraza (demo)', mode: 'menu-board', themeId: 'terracota', menuSchedule: { entries: [], fallbackMenuId: 'demo-menu' } },
+  ];
+  await Promise.all([
+    ...screens.map(({ id, ...s }) =>
+      db.collection('screens').doc(id).set(
+        {
+          orgId: 'default',
+          orientation: 'portrait',
+          profileId: 'default',
+          createdAt: now,
+          ...s,
+        },
+        { merge: true },
+      ),
+    ),
+    db.collection('menus').doc('demo-menu').set(demoMenu, { merge: true }),
+    db.collection('playlists').doc('demo-playlist').set(demoPlaylist, { merge: true }),
+  ]);
+  console.log('✔ Pantallas demo (demo-lobby, demo-signage, demo-carta) + carta demo-menu + playlist demo-playlist');
+}
+
 async function main() {
   const target = process.env.FIRESTORE_EMULATOR_HOST
     ? `emulador (${process.env.FIRESTORE_EMULATOR_HOST})`
     : `producción (${projectId})`;
   console.log(`Sembrando contenido del CMS en ${target}…`);
 
+  // Esquema actual (por perfiles) y legacy a la vez, para poder probar también
+  // el fallback de lectura del cliente.
+  const slices = db.collection('profiles').doc('default').collection('slices');
   await Promise.all([
+    slices.doc('content').set(content, { merge: true }),
+    slices.doc('marketing').set(marketing, { merge: true }),
+    slices.doc('animation').set(animation, { merge: true }),
+    slices.doc('environment').set(environment, { merge: true }),
+    db.collection('profiles').doc('default').set({ orgId: 'default', name: 'Perfil principal' }, { merge: true }),
     db.collection('content').doc('main').set(content, { merge: true }),
     db.collection('marketing').doc('main').set(marketing, { merge: true }),
     db.collection('animation').doc('main').set(animation, { merge: true }),
     db.collection('environment').doc('main').set(environment, { merge: true }),
   ]);
-  console.log('✔ Listo: content/main, marketing/main, animation/main, environment/main');
+  console.log('✔ Listo: profiles/default/slices/* (+ legacy content|marketing|animation|environment/main)');
 
+  await seedScreens();
   await seedAdmin();
   process.exit(0);
 }
